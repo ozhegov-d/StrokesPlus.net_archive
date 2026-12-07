@@ -1,0 +1,348 @@
+function GestureRecorder_open(val) {
+    try {
+        var obj = typeof val === "string" ? JSON.parse(val) : val;
+        if (!obj || !obj.StrokesPlusHTMLWindow || !obj.StrokesPlusHTMLWindow.Handle) return;
+        var handle = new IntPtr(parseInt(obj.StrokesPlusHTMLWindow.Handle, 10));
+        var wnd = sp.WindowFromHandle(handle);
+        if (wnd && wnd.IsValid()) {
+            wnd.Size = new System.Drawing.Size(1200, 680);
+            wnd.Center();
+        }
+    } catch (e) {
+        try { sp.ConsoleError('GestureRecorder_open: ' + e.message, 'GestureRecorder'); } catch (e2) {}
+    }
+  }
+  
+  var html = String.raw`
+  <!DOCTYPE html>
+  <html>
+  <head>
+  <meta charset="utf-8">
+  <style>
+  *{box-sizing:border-box} html,body{margin:0;padding:0;overflow:hidden}
+  body{font-family:'Segoe UI',sans-serif;padding:12px;min-width:900px} h3{margin:0 0 10px;font-size:14px}
+  .row{display:flex;gap:12px;height:530px} .panel{border:1px solid #ccc;padding:10px;display:flex;flex-direction:column;align-items:stretch}
+  .left{flex:0 0 420px;min-width:0} .right{flex:1;min-width:350px} .canvas-wrap{flex:1;display:flex;justify-content:center;align-items:flex-start;min-height:0}
+  canvas{display:block;width:100%;max-width:540px;height:auto;aspect-ratio:420/335;border:1px solid #999;background:#fff;cursor:crosshair;touch-action:none}
+  .btns{margin-bottom:10px;flex-shrink:0} .btns button{margin-right:6px;padding:8px 14px;cursor:pointer} .list{height:358px;overflow-y:auto;border:1px solid #ddd;flex-shrink:0}
+  .item{padding:4px 8px;border-bottom:1px solid #eee;cursor:pointer;font-size:12px;line-height:1.3} .item:hover{background:#e8f4ff} .item.selected{background:#cce5ff}
+  .item .name{font-weight:bold;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .item .vec{font-size:10px;color:#666;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px} .status{font-size:11px;color:#666;margin-top:6px}
+  </style>
+  </head>
+  <body>
+  <div class="row">
+  <div class="panel left">
+    <div class="btns"><button id="btnDel">Delete</button><button id="btnCopy">Copy</button><button id="btnCopyAll">Copy All</button></div>
+    <div id="list" class="list"></div>
+    <div id="status" class="status">Draw a gesture on the canvas. F2 or double-click: rename</div>
+  </div>
+  <div class="panel right">
+    <h3>Canvas — draw with left button</h3>
+    <div class="canvas-wrap"><canvas id="can" width="420" height="335"></canvas></div>
+  </div>
+  </div>
+  <script>
+  (function(){
+  var can = document.getElementById('can');
+  var ctx = can.getContext('2d');
+  ctx.strokeStyle = '#8B3A8B';
+  ctx.lineWidth = 3;
+  ctx.lineCap = 'round';
+  var listEl = document.getElementById('list');
+  listEl.tabIndex = 0;
+  var statusEl = document.getElementById('status');
+  var selectedIdx = -1;
+  var gestures = [];
+  
+  var points = [], drawing = false, activePointerId = null;
+  var lastX, lastY;
+  
+  function getPos(e) {
+    var cw = can.clientWidth || can.width;
+    var ch = can.clientHeight || can.height;
+    var x = e.offsetX * (can.width / cw);
+    var y = e.offsetY * (can.height / ch);
+    if (x < 0) x = 0; else if (x > can.width) x = can.width;
+    if (y < 0) y = 0; else if (y > can.height) y = can.height;
+    return { x: Math.round(x), y: Math.round(y) };
+  }
+
+  function clearCanvas() {
+    ctx.clearRect(0, 0, can.width, can.height);
+  }
+  
+  var previewAnimId = null;
+  var previewActive = false;
+  var previewDelay = null;
+  
+  function drawPreviewOnCanvas(pts) {
+    if (!pts || pts.length < 2) return;
+    previewActive = true;
+    if (previewAnimId) { clearTimeout(previewAnimId); previewAnimId = null; }
+    var w = can.width, h = can.height;
+    var minX = pts[0].x, maxX = pts[0].x, minY = pts[0].y, maxY = pts[0].y;
+    for (var i = 1; i < pts.length; i++) {
+      minX = Math.min(minX, pts[i].x); maxX = Math.max(maxX, pts[i].x);
+      minY = Math.min(minY, pts[i].y); maxY = Math.max(maxY, pts[i].y);
+    }
+    var rw = maxX - minX || 1, rh = maxY - minY || 1;
+    var pad = 20, scale = Math.min((w - pad*2) / rw, (h - pad*2) / rh);
+    var cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    var toX = function(p) { return w/2 + (p.x - cx) * scale; };
+    var toY = function(p) { return h/2 + (p.y - cy) * scale; };
+    clearCanvas();
+    var idx = 1;
+    var segsPerTick = Math.max(1, Math.ceil((pts.length - 1) / 60));
+    function drawNext() {
+      if (!previewActive) return;
+      if (idx >= pts.length) {
+        clearCanvas();
+        idx = 1;
+        previewAnimId = setTimeout(drawNext, 200);
+        return;
+      }
+      var end = Math.min(pts.length, idx + segsPerTick);
+      ctx.beginPath();
+      ctx.moveTo(toX(pts[idx - 1]), toY(pts[idx - 1]));
+      while (idx < end) {
+        ctx.lineTo(toX(pts[idx]), toY(pts[idx]));
+        idx++;
+      }
+      ctx.stroke();
+      if (idx < pts.length) previewAnimId = setTimeout(drawNext, 10);
+      else previewAnimId = setTimeout(drawNext, 200);
+    }
+    drawNext();
+  }
+  
+  function clearPreviewTimers() {
+    previewActive = false;
+    if (previewDelay) { clearTimeout(previewDelay); previewDelay = null; }
+    if (previewAnimId) { clearTimeout(previewAnimId); previewAnimId = null; }
+  }
+  
+  function formatGestureForCopy(g) {
+    return '{ name: ' + JSON.stringify(g.name || '?') +
+      ', points: ' + JSON.stringify(g.points || []) +
+      '\n, action: null },';
+  }
+  
+  function copySelected() {
+    if (selectedIdx < 0) return;
+    var g = gestures[selectedIdx];
+    copyToClipboard(formatGestureForCopy(g), g.name || '?');
+  }
+  
+  function copyAll() {
+    if (gestures.length === 0) return;
+    var out = gestures.map(formatGestureForCopy).join('\n\n');
+    copyToClipboard(out, 'all ' + gestures.length);
+  }
+  
+  function scheduleShowSelectedPreview() {
+    if (previewDelay) clearTimeout(previewDelay);
+    previewDelay = setTimeout(function() {
+      previewDelay = null;
+      if (drawing) return;
+      if (selectedIdx >= 0 && gestures[selectedIdx]) drawPreviewOnCanvas(gestures[selectedIdx].points);
+      else clearCanvas();
+    }, 50);
+  }
+  
+  function updateList() {
+    clearPreviewTimers();
+    listEl.innerHTML = '';
+    gestures.forEach(function(g, i) {
+      var dv = document.createElement('div');
+      dv.className = 'item' + (i === selectedIdx ? ' selected' : '');
+      dv.dataset.idx = i;
+      var nameDiv = document.createElement('div');
+      nameDiv.className = 'name';
+      nameDiv.textContent = g.name || '?';
+      var vecDiv = document.createElement('div');
+      vecDiv.className = 'vec';
+      vecDiv.textContent = (g.points ? g.points.length : 0) + ' points';
+      dv.appendChild(nameDiv);
+      dv.appendChild(vecDiv);
+      listEl.appendChild(dv);
+    });
+  }
+
+  function itemInfo(e) {
+    var el = e.target && e.target.closest ? e.target.closest('.item') : null;
+    return el && listEl.contains(el) ? { el: el, i: +el.dataset.idx } : null;
+  }
+
+  listEl.onclick = function(e) {
+    var it = itemInfo(e);
+    if (!it) return;
+    if (e.detail === 2) { startRename(it.i); return; }
+    selectedIdx = it.i;
+    var items = listEl.querySelectorAll('.item');
+    for (var k = 0; k < items.length; k++) items[k].classList.toggle('selected', k === it.i);
+    listEl.focus();
+  };
+
+  listEl.onmouseover = function(e) {
+    var it = itemInfo(e);
+    if (!it || (e.relatedTarget && it.el.contains(e.relatedTarget))) return;
+    clearPreviewTimers();
+    previewDelay = setTimeout(function() { previewDelay = null; if (!drawing && gestures[it.i]) drawPreviewOnCanvas(gestures[it.i].points); }, 30);
+  };
+
+  listEl.onmouseout = function(e) {
+    var it = itemInfo(e);
+    if (!it || (e.relatedTarget && it.el.contains(e.relatedTarget))) return;
+    clearPreviewTimers();
+    scheduleShowSelectedPreview();
+  };
+  
+  function copyToClipboard(text, name) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      statusEl.textContent = document.execCommand('copy') ? 'Copied: ' + (name || '') : 'Copy failed';
+    } catch (e) {
+      statusEl.textContent = 'Copy failed';
+    }
+    document.body.removeChild(ta);
+  }
+  
+  can.addEventListener('pointerdown', function(e) {
+    if (e.button !== 0 || drawing) return;
+    e.preventDefault();
+    clearPreviewTimers();
+    clearCanvas();
+    drawing = true;
+    activePointerId = e.pointerId;
+    points = [];
+    var p = getPos(e);
+    points.push(p);
+    lastX = p.x; lastY = p.y;
+    try { can.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  
+  can.addEventListener('pointermove', function(e) {
+    if (!drawing || e.pointerId !== activePointerId) return;
+    var p = getPos(e);
+    var dx = p.x - lastX, dy = p.y - lastY;
+    if (dx*dx + dy*dy >= 4) {
+      ctx.beginPath();
+      ctx.moveTo(lastX, lastY);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+      points.push(p);
+      lastX = p.x; lastY = p.y;
+    }
+  });
+  
+  can.addEventListener('pointerup', function(e) {
+    if (e.button !== 0 || !drawing || e.pointerId !== activePointerId) return;
+    drawing = false;
+    activePointerId = null;
+    try { can.releasePointerCapture(e.pointerId); } catch (err) {}
+    if (points.length >= 2) {
+      var maxNum = gestures.reduce(function(m, g) { var n = parseInt(g.name, 10); return Math.max(m, isNaN(n) ? 0 : n); }, 0);
+      var name = String(maxNum + 1);
+      gestures.push({ name: name, points: points.map(function(p){return {x:p.x,y:p.y};}) });
+      selectedIdx = gestures.length - 1;
+      updateList();
+      listEl.scrollTop = listEl.scrollHeight;
+      statusEl.textContent = 'Added: ' + name + ' (' + points.length + ' points)';
+      drawPreviewOnCanvas(gestures[gestures.length-1].points);
+    } else {
+      statusEl.textContent = 'Gesture too short';
+      clearCanvas();
+    }
+  });
+  
+  can.addEventListener('pointercancel', function(e) {
+    if (e.pointerId !== activePointerId) return;
+    drawing = false;
+    activePointerId = null;
+    clearCanvas();
+    statusEl.textContent = 'Drawing cancelled';
+  });
+  
+  can.addEventListener('lostpointercapture', function(e) {
+    if (e.pointerId === activePointerId) {
+      drawing = false;
+      activePointerId = null;
+    }
+  });
+  
+  document.getElementById('btnDel').onclick = function() {
+    if (selectedIdx >= 0) {
+      gestures.splice(selectedIdx, 1);
+      selectedIdx = gestures.length > 0 ? gestures.length - 1 : -1;
+      updateList();
+      if (!drawing) clearCanvas();
+      statusEl.textContent = gestures.length > 0 ? 'Deleted' : 'Draw a gesture on the canvas';
+    }
+  };
+  
+  document.getElementById('btnCopy').onclick = copySelected;
+  document.getElementById('btnCopyAll').onclick = copyAll;
+  
+  function startRename(idx) {
+    if (idx < 0 || idx >= gestures.length) return;
+    var item = listEl.querySelector('.item[data-idx="' + idx + '"]');
+    if (!item) return;
+    var nameEl = item.querySelector('.name');
+    if (!nameEl) return;
+    var g = gestures[idx];
+    var inp = document.createElement('input');
+    inp.type = 'text';
+    inp.value = g.name || '';
+    inp.style.cssText = 'width:100%;font:inherit;font-weight:bold;border:1px solid #06c;padding:2px 4px;';
+    inp.onblur = inp.onkeydown = function(e) {
+      if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== 'Escape') return;
+      if (e.type === 'keydown') e.preventDefault();
+      if (e.type === 'keydown' && e.key === 'Escape') inp.value = g.name || '';
+      var newName = inp.value.trim();
+      if (newName) g.name = newName;
+      updateList();
+    };
+    nameEl.innerHTML = '';
+    nameEl.appendChild(inp);
+    inp.focus();
+    inp.select();
+  }
+  
+  function isEditableTarget(e) {
+    var t = e.target;
+    return !!(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable));
+  }
+  
+  function handleCopyHotkey(e) {
+    if (isEditableTarget(e)) return;
+    var isCopy = (e.ctrlKey || e.metaKey) && (e.code === 'KeyC' || (e.key && e.key.toLowerCase() === 'c'));
+    if (!isCopy || selectedIdx < 0) return;
+    e.preventDefault();
+    copySelected();
+  }
+  
+  window.addEventListener('keydown', handleCopyHotkey, true);
+  document.addEventListener('keydown', function(e) {
+    if (isEditableTarget(e)) return;
+    if (e.key === 'F2' && selectedIdx >= 0) {
+      e.preventDefault();
+      startRename(selectedIdx);
+    }
+  });
+  })();
+  </script>
+  </body>
+  </html>
+  `;
+  
+  try {
+      sp.HTMLWindow("Gesture Recorder", html, "GestureRecorder_open", "", "", false);
+  } catch (e) {
+      try { sp.ConsoleError('Gesture Recorder HTMLWindow: ' + e.message, 'GestureRecorder'); } catch (e2) {}
+  }
+  

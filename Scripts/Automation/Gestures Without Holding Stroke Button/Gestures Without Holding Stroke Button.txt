@@ -1,0 +1,760 @@
+(function() {
+    "use strict"; 
+
+//--------- PARAMETERS 
+    var CONFIG = {
+        enabled: true,        // true = on; false = disconnect hooks, delete timer and state
+
+        cursorsDir: "C:\\test\\dot_on_cyan", // cursor folder
+
+//--------- Gesture recording
+        minTrackLength: 120,          // min path length, px
+        minPoints: 12,                // min number of points
+        minDeltaPx: 3,                // recording step, px (jitter filter)
+        armDelayMs: 100,              // cursor pause before ready, ms
+        armMoveThresholdPx: 3,        // offset below 3 px does not start a gesture
+        gestureEndPauseMs: 100,       // pause after last movement -> gesture end and recognition, ms
+        gestureWindowMs: 3000,        // max drawing time, ms
+        buttonReleaseCooldownMs: 100, // pause after button release, ms
+
+//--------- Recognition
+        threshold: 0,              // how similar a gesture must be to match (0 = global MatchProbabilityThreshold (75); 60 = looser, 85 = stricter)
+        minMargin: 6,              // min lead of the best gesture over the second 
+        matchPrecision: 0,         // how detailed the gesture trajectory comparison is (0 = global MatchPrecision (100); higher = more detail)
+        closedTemplateRatio: 0.20, // template is closed if (end->start)/path < 0.20
+        closedActualRatio: 0.25,   // closed template requires the same closure (< 0.25)
+//---------displaytext 
+        showPopup: true,      // show name in DisplayText
+        popupOffsetX: 26,     // offset from end, px (minus = left)
+        popupOffsetY: 26,     // offset from end, px (minus = up)
+        popupDurationMs: 400, // display time, ms
+        popupFontSize: 24,    // font size
+        popupPadding: 5,      // inner padding
+//---------log
+        debug: false        
+    };
+
+var GESTURES = [
+
+{ name: "🛆", points: [{"x":128,"y":239},{"x":131,"y":234},{"x":134,"y":230},{"x":138,"y":225},{"x":143,"y":215},{"x":149,"y":206},{"x":154,"y":194},{"x":160,"y":179},{"x":167,"y":161},{"x":173,"y":145},{"x":180,"y":125},{"x":186,"y":107},{"x":191,"y":91},{"x":197,"y":79},{"x":200,"y":71},{"x":203,"y":68},{"x":204,"y":64},{"x":206,"y":63},{"x":208,"y":67},{"x":209,"y":71},{"x":212,"y":79},{"x":215,"y":87},{"x":221,"y":98},{"x":226,"y":109},{"x":231,"y":121},{"x":238,"y":133},{"x":244,"y":146},{"x":251,"y":160},{"x":256,"y":171},{"x":263,"y":183},{"x":269,"y":195},{"x":274,"y":203},{"x":280,"y":210},{"x":284,"y":216},{"x":287,"y":220},{"x":289,"y":223},{"x":290,"y":225},{"x":292,"y":228},{"x":292,"y":230},{"x":290,"y":231},{"x":288,"y":233},{"x":285,"y":233},{"x":281,"y":233},{"x":277,"y":233},{"x":271,"y":232},{"x":264,"y":231},{"x":254,"y":230},{"x":240,"y":228},{"x":227,"y":226},{"x":211,"y":225},{"x":193,"y":223},{"x":177,"y":223},{"x":162,"y":222},{"x":147,"y":220},{"x":136,"y":220},{"x":129,"y":219},{"x":123,"y":218},{"x":121,"y":218},{"x":119,"y":218}]
+//, action: null },
+,    action: ` // activate the window under the mouse
+        var w = sp.WindowFromPoint(sp.GetCurrentMousePoint(), true);
+        if (w) { w.Activate(); sp.Sleep(10); }
+        sp.SendModifiedVKeys([vk.RCONTROL], [vk.HOME]);
+    `
+},
+
+{ name: "▽", points: [{"x":115,"y":96},{"x":118,"y":99},{"x":119,"y":101},{"x":121,"y":104},{"x":124,"y":110},{"x":127,"y":117},{"x":131,"y":125},{"x":136,"y":138},{"x":142,"y":148},{"x":149,"y":161},{"x":156,"y":175},{"x":162,"y":187},{"x":167,"y":197},{"x":171,"y":205},{"x":174,"y":213},{"x":177,"y":219},{"x":180,"y":225},{"x":183,"y":231},{"x":185,"y":235},{"x":187,"y":238},{"x":189,"y":241},{"x":191,"y":242},{"x":194,"y":243},{"x":197,"y":244},{"x":199,"y":244},{"x":202,"y":241},{"x":205,"y":238},{"x":208,"y":234},{"x":211,"y":230},{"x":216,"y":221},{"x":221,"y":211},{"x":227,"y":197},{"x":233,"y":180},{"x":238,"y":165},{"x":243,"y":151},{"x":248,"y":136},{"x":253,"y":125},{"x":256,"y":118},{"x":260,"y":112},{"x":262,"y":107},{"x":264,"y":104},{"x":264,"y":102},{"x":266,"y":101},{"x":263,"y":100},{"x":259,"y":100},{"x":251,"y":100},{"x":238,"y":99},{"x":221,"y":97},{"x":203,"y":96},{"x":182,"y":94},{"x":158,"y":92},{"x":140,"y":91},{"x":121,"y":89},{"x":109,"y":89},{"x":100,"y":89},{"x":92,"y":88},{"x":89,"y":88}]
+//, action: null },
+,    action: ` // activate the window under the mouse
+        var w = sp.WindowFromPoint(sp.GetCurrentMousePoint(), true);
+        if (w) { w.Activate(); sp.Sleep(10); }
+        sp.SendModifiedVKeys([vk.RCONTROL], [vk.END]);
+    `
+},
+
+{ name: "☐", points: [{"x":97,"y":67},{"x":99,"y":71},{"x":100,"y":73},{"x":101,"y":78},{"x":102,"y":82},{"x":103,"y":88},{"x":103,"y":95},{"x":104,"y":104},{"x":104,"y":112},{"x":104,"y":121},{"x":104,"y":132},{"x":104,"y":142},{"x":104,"y":155},{"x":104,"y":165},{"x":104,"y":176},{"x":104,"y":188},{"x":104,"y":195},{"x":105,"y":204},{"x":105,"y":212},{"x":108,"y":217},{"x":109,"y":221},{"x":110,"y":225},{"x":112,"y":227},{"x":113,"y":229},{"x":114,"y":231},{"x":117,"y":231},{"x":120,"y":231},{"x":123,"y":231},{"x":129,"y":230},{"x":136,"y":227},{"x":144,"y":225},{"x":153,"y":223},{"x":164,"y":220},{"x":174,"y":218},{"x":187,"y":216},{"x":200,"y":215},{"x":214,"y":214},{"x":227,"y":214},{"x":241,"y":214},{"x":252,"y":214},{"x":262,"y":214},{"x":271,"y":214},{"x":279,"y":214},{"x":285,"y":214},{"x":290,"y":213},{"x":294,"y":213},{"x":296,"y":211},{"x":298,"y":207},{"x":298,"y":204},{"x":298,"y":202},{"x":298,"y":200},{"x":297,"y":198},{"x":296,"y":196},{"x":295,"y":192},{"x":293,"y":188},{"x":292,"y":182},{"x":290,"y":174},{"x":289,"y":166},{"x":288,"y":156},{"x":287,"y":148},{"x":287,"y":138},{"x":287,"y":130},{"x":287,"y":122},{"x":287,"y":115},{"x":287,"y":109},{"x":287,"y":104},{"x":287,"y":100},{"x":286,"y":97},{"x":286,"y":94},{"x":285,"y":91},{"x":285,"y":89},{"x":285,"y":86},{"x":283,"y":84},{"x":281,"y":84},{"x":279,"y":84},{"x":276,"y":84},{"x":271,"y":84},{"x":264,"y":85},{"x":256,"y":86},{"x":245,"y":86},{"x":231,"y":87},{"x":218,"y":87},{"x":202,"y":87},{"x":182,"y":87},{"x":167,"y":86},{"x":149,"y":86},{"x":136,"y":86},{"x":126,"y":86},{"x":116,"y":86},{"x":110,"y":85},{"x":106,"y":84},{"x":103,"y":84},{"x":100,"y":84}]
+//, action: null },
+, action: "sp.SendModifiedVKeys([vk.LCONTROL], [vk.VK_A]);"  },
+
+
+{ name: "3", points: [{"x":154,"y":100},{"x":155,"y":97},{"x":159,"y":94},{"x":162,"y":92},{"x":165,"y":91},{"x":169,"y":89},{"x":174,"y":89},{"x":180,"y":88},{"x":186,"y":88},{"x":192,"y":88},{"x":197,"y":88},{"x":200,"y":89},{"x":205,"y":90},{"x":208,"y":91},{"x":210,"y":94},{"x":212,"y":96},{"x":213,"y":99},{"x":215,"y":103},{"x":215,"y":107},{"x":215,"y":112},{"x":215,"y":117},{"x":215,"y":123},{"x":213,"y":128},{"x":210,"y":135},{"x":208,"y":140},{"x":204,"y":146},{"x":200,"y":150},{"x":196,"y":153},{"x":192,"y":156},{"x":189,"y":157},{"x":185,"y":158},{"x":182,"y":158},{"x":180,"y":159},{"x":178,"y":159},{"x":176,"y":159},{"x":176,"y":157},{"x":178,"y":157},{"x":180,"y":157},{"x":183,"y":157},{"x":186,"y":157},{"x":190,"y":158},{"x":194,"y":158},{"x":199,"y":161},{"x":203,"y":163},{"x":207,"y":165},{"x":210,"y":168},{"x":214,"y":171},{"x":216,"y":174},{"x":218,"y":178},{"x":221,"y":182},{"x":222,"y":186},{"x":223,"y":189},{"x":223,"y":195},{"x":223,"y":200},{"x":223,"y":205},{"x":221,"y":210},{"x":218,"y":215},{"x":214,"y":220},{"x":209,"y":225},{"x":204,"y":226},{"x":199,"y":228},{"x":193,"y":228},{"x":187,"y":228},{"x":182,"y":228},{"x":177,"y":227},{"x":172,"y":225},{"x":166,"y":223},{"x":162,"y":220},{"x":159,"y":217},{"x":156,"y":215},{"x":154,"y":212},{"x":152,"y":210},{"x":151,"y":207},{"x":149,"y":205},{"x":149,"y":203}]
+, action: null },
+
+// ε 
+{ name: "Ɛ", points: [{"x":249,"y":108},{"x":249,"y":106},{"x":249,"y":104},{"x":249,"y":102},{"x":249,"y":99},{"x":247,"y":97},{"x":245,"y":94},{"x":243,"y":91},{"x":238,"y":89},{"x":232,"y":86},{"x":226,"y":84},{"x":219,"y":83},{"x":212,"y":83},{"x":205,"y":83},{"x":197,"y":83},{"x":190,"y":84},{"x":185,"y":86},{"x":180,"y":89},{"x":177,"y":91},{"x":174,"y":95},{"x":172,"y":99},{"x":170,"y":103},{"x":169,"y":110},{"x":168,"y":116},{"x":168,"y":122},{"x":168,"y":130},{"x":169,"y":137},{"x":172,"y":143},{"x":174,"y":148},{"x":177,"y":154},{"x":180,"y":158},{"x":182,"y":162},{"x":186,"y":165},{"x":190,"y":167},{"x":193,"y":169},{"x":197,"y":170},{"x":200,"y":170},{"x":204,"y":170},{"x":207,"y":170},{"x":209,"y":169},{"x":211,"y":169},{"x":212,"y":167},{"x":213,"y":165},{"x":211,"y":164},{"x":207,"y":164},{"x":202,"y":164},{"x":197,"y":166},{"x":190,"y":168},{"x":182,"y":170},{"x":174,"y":174},{"x":167,"y":178},{"x":160,"y":182},{"x":155,"y":186},{"x":151,"y":190},{"x":149,"y":194},{"x":148,"y":198},{"x":148,"y":202},{"x":149,"y":210},{"x":150,"y":216},{"x":154,"y":223},{"x":158,"y":229},{"x":162,"y":235},{"x":167,"y":240},{"x":174,"y":245},{"x":182,"y":249},{"x":190,"y":252},{"x":200,"y":254},{"x":210,"y":255},{"x":220,"y":256},{"x":233,"y":254},{"x":243,"y":251},{"x":252,"y":248},{"x":262,"y":242},{"x":266,"y":238},{"x":269,"y":236},{"x":273,"y":231},{"x":274,"y":229},{"x":275,"y":226},{"x":275,"y":224}]
+, action: null },
+
+{ name: "4", points: [{"x":167,"y":46},{"x":167,"y":48},{"x":167,"y":51},{"x":166,"y":58},{"x":165,"y":68},{"x":164,"y":80},{"x":162,"y":93},{"x":160,"y":107},{"x":157,"y":123},{"x":154,"y":135},{"x":151,"y":145},{"x":149,"y":155},{"x":147,"y":161},{"x":146,"y":166},{"x":145,"y":169},{"x":145,"y":171},{"x":145,"y":173},{"x":147,"y":173},{"x":151,"y":174},{"x":156,"y":174},{"x":163,"y":174},{"x":172,"y":175},{"x":181,"y":177},{"x":193,"y":178},{"x":204,"y":179},{"x":213,"y":179},{"x":221,"y":180},{"x":226,"y":180},{"x":228,"y":179},{"x":231,"y":178},{"x":233,"y":174},{"x":233,"y":169},{"x":236,"y":161},{"x":236,"y":155},{"x":236,"y":148},{"x":236,"y":141},{"x":236,"y":135},{"x":235,"y":130},{"x":235,"y":125},{"x":234,"y":122},{"x":233,"y":125},{"x":233,"y":130},{"x":232,"y":136},{"x":231,"y":146},{"x":229,"y":159},{"x":228,"y":172},{"x":226,"y":185},{"x":223,"y":199},{"x":221,"y":209},{"x":220,"y":220},{"x":218,"y":231},{"x":217,"y":238},{"x":215,"y":246},{"x":215,"y":252},{"x":214,"y":256},{"x":214,"y":261},{"x":213,"y":264},{"x":213,"y":267},{"x":213,"y":269}]
+, action: null },
+{ name: "4", points: [{"x":141,"y":127},{"x":141,"y":125},{"x":142,"y":123},{"x":144,"y":121},{"x":146,"y":117},{"x":149,"y":112},{"x":151,"y":104},{"x":154,"y":97},{"x":159,"y":86},{"x":162,"y":74},{"x":165,"y":66},{"x":168,"y":57},{"x":170,"y":50},{"x":172,"y":45},{"x":172,"y":42},{"x":173,"y":40},{"x":173,"y":45},{"x":170,"y":51},{"x":167,"y":60},{"x":164,"y":71},{"x":160,"y":81},{"x":155,"y":94},{"x":148,"y":109},{"x":143,"y":121},{"x":137,"y":133},{"x":131,"y":144},{"x":128,"y":153},{"x":124,"y":163},{"x":121,"y":172},{"x":118,"y":179},{"x":118,"y":187},{"x":116,"y":194},{"x":116,"y":199},{"x":116,"y":203},{"x":115,"y":206},{"x":115,"y":209},{"x":115,"y":211},{"x":121,"y":212},{"x":126,"y":213},{"x":133,"y":216},{"x":145,"y":220},{"x":157,"y":222},{"x":172,"y":225},{"x":186,"y":228},{"x":197,"y":230},{"x":205,"y":231},{"x":213,"y":231},{"x":216,"y":232},{"x":218,"y":233},{"x":219,"y":230},{"x":220,"y":225},{"x":221,"y":220},{"x":222,"y":215},{"x":223,"y":207},{"x":223,"y":198},{"x":224,"y":189},{"x":226,"y":182},{"x":227,"y":176},{"x":228,"y":171},{"x":228,"y":168},{"x":229,"y":165},{"x":228,"y":171},{"x":226,"y":179},{"x":223,"y":188},{"x":219,"y":200},{"x":213,"y":215},{"x":208,"y":229},{"x":203,"y":244},{"x":197,"y":256},{"x":195,"y":267},{"x":192,"y":275},{"x":190,"y":282},{"x":189,"y":287},{"x":188,"y":292},{"x":188,"y":295},{"x":188,"y":297},{"x":188,"y":299}]
+, action: null },
+
+{ name: "6", points: [{"x":203,"y":138},{"x":203,"y":136},{"x":200,"y":134},{"x":197,"y":134},{"x":194,"y":133},{"x":190,"y":133},{"x":184,"y":133},{"x":178,"y":133},{"x":172,"y":133},{"x":166,"y":135},{"x":161,"y":137},{"x":156,"y":139},{"x":152,"y":141},{"x":149,"y":144},{"x":146,"y":147},{"x":142,"y":151},{"x":140,"y":154},{"x":137,"y":158},{"x":135,"y":164},{"x":133,"y":169},{"x":131,"y":175},{"x":130,"y":182},{"x":130,"y":187},{"x":129,"y":193},{"x":129,"y":200},{"x":129,"y":206},{"x":131,"y":213},{"x":133,"y":219},{"x":136,"y":224},{"x":139,"y":231},{"x":144,"y":237},{"x":149,"y":243},{"x":154,"y":248},{"x":161,"y":251},{"x":166,"y":254},{"x":172,"y":255},{"x":177,"y":255},{"x":181,"y":255},{"x":185,"y":254},{"x":188,"y":252},{"x":191,"y":249},{"x":193,"y":246},{"x":195,"y":239},{"x":196,"y":234},{"x":196,"y":228},{"x":195,"y":221},{"x":192,"y":215},{"x":190,"y":211},{"x":187,"y":207},{"x":183,"y":205},{"x":180,"y":205},{"x":174,"y":205},{"x":167,"y":205},{"x":159,"y":205},{"x":152,"y":206},{"x":143,"y":207},{"x":136,"y":210},{"x":130,"y":212},{"x":125,"y":215},{"x":122,"y":216},{"x":120,"y":218},{"x":118,"y":220},{"x":118,"y":222},{"x":118,"y":224}]
+, action: null },
+
+{ name: "8", points: [{"x":162,"y":97},{"x":164,"y":95},{"x":166,"y":93},{"x":169,"y":92},{"x":173,"y":91},{"x":177,"y":91},{"x":182,"y":91},{"x":189,"y":91},{"x":196,"y":92},{"x":204,"y":94},{"x":210,"y":95},{"x":215,"y":97},{"x":219,"y":99},{"x":222,"y":102},{"x":224,"y":105},{"x":226,"y":110},{"x":226,"y":114},{"x":226,"y":120},{"x":226,"y":125},{"x":226,"y":131},{"x":223,"y":138},{"x":220,"y":144},{"x":215,"y":153},{"x":210,"y":161},{"x":205,"y":169},{"x":199,"y":177},{"x":193,"y":184},{"x":188,"y":191},{"x":184,"y":198},{"x":180,"y":204},{"x":177,"y":209},{"x":174,"y":213},{"x":172,"y":217},{"x":170,"y":220},{"x":169,"y":225},{"x":169,"y":229},{"x":169,"y":232},{"x":169,"y":235},{"x":169,"y":238},{"x":172,"y":240},{"x":175,"y":242},{"x":177,"y":244},{"x":179,"y":244},{"x":181,"y":244},{"x":183,"y":244},{"x":185,"y":241},{"x":188,"y":239},{"x":190,"y":236},{"x":193,"y":231},{"x":195,"y":226},{"x":196,"y":222},{"x":197,"y":217},{"x":197,"y":212},{"x":198,"y":206},{"x":198,"y":199},{"x":197,"y":192},{"x":195,"y":183},{"x":191,"y":171},{"x":188,"y":162},{"x":185,"y":155},{"x":183,"y":147},{"x":181,"y":140},{"x":179,"y":135},{"x":177,"y":128},{"x":174,"y":122},{"x":173,"y":117},{"x":171,"y":112},{"x":169,"y":109},{"x":169,"y":107},{"x":169,"y":105},{"x":168,"y":103}]
+, action: null },
+
+{ name: "9", points: [{"x":197,"y":128},{"x":197,"y":125},{"x":197,"y":122},{"x":197,"y":120},{"x":197,"y":115},{"x":195,"y":111},{"x":192,"y":108},{"x":189,"y":104},{"x":185,"y":102},{"x":180,"y":101},{"x":174,"y":99},{"x":168,"y":99},{"x":162,"y":99},{"x":155,"y":102},{"x":150,"y":105},{"x":146,"y":110},{"x":142,"y":115},{"x":141,"y":120},{"x":139,"y":126},{"x":139,"y":133},{"x":139,"y":138},{"x":141,"y":144},{"x":145,"y":151},{"x":149,"y":156},{"x":153,"y":161},{"x":159,"y":165},{"x":164,"y":168},{"x":169,"y":169},{"x":174,"y":170},{"x":180,"y":170},{"x":185,"y":169},{"x":188,"y":166},{"x":190,"y":162},{"x":192,"y":158},{"x":194,"y":152},{"x":194,"y":146},{"x":194,"y":139},{"x":192,"y":133},{"x":190,"y":128},{"x":190,"y":125},{"x":188,"y":124},{"x":188,"y":129},{"x":190,"y":134},{"x":190,"y":138},{"x":192,"y":146},{"x":193,"y":153},{"x":194,"y":160},{"x":195,"y":169},{"x":195,"y":179},{"x":194,"y":188},{"x":191,"y":200},{"x":187,"y":213},{"x":183,"y":224},{"x":178,"y":235},{"x":172,"y":244},{"x":168,"y":249},{"x":164,"y":252},{"x":161,"y":254},{"x":156,"y":254},{"x":152,"y":254},{"x":146,"y":249},{"x":139,"y":242},{"x":131,"y":233},{"x":121,"y":223},{"x":114,"y":216},{"x":108,"y":210},{"x":103,"y":206},{"x":101,"y":204}]
+, action: null },
+
+{ name: "P", points: [{"x":182,"y":254},{"x":181,"y":250},{"x":180,"y":245},{"x":180,"y":238},{"x":178,"y":231},{"x":177,"y":221},{"x":175,"y":207},{"x":173,"y":194},{"x":173,"y":178},{"x":172,"y":159},{"x":172,"y":146},{"x":172,"y":130},{"x":174,"y":115},{"x":177,"y":104},{"x":180,"y":94},{"x":182,"y":87},{"x":187,"y":81},{"x":190,"y":78},{"x":193,"y":75},{"x":198,"y":73},{"x":205,"y":73},{"x":213,"y":73},{"x":223,"y":74},{"x":235,"y":78},{"x":247,"y":82},{"x":258,"y":87},{"x":267,"y":91},{"x":272,"y":96},{"x":277,"y":100},{"x":279,"y":104},{"x":280,"y":110},{"x":280,"y":113},{"x":278,"y":117},{"x":274,"y":122},{"x":269,"y":126},{"x":261,"y":129},{"x":249,"y":131},{"x":237,"y":133},{"x":225,"y":135},{"x":211,"y":135},{"x":200,"y":135},{"x":190,"y":135},{"x":183,"y":135},{"x":179,"y":135},{"x":177,"y":134},{"x":176,"y":132},{"x":176,"y":129},{"x":176,"y":127},{"x":176,"y":125},{"x":176,"y":123},{"x":176,"y":121}]
+, action: null },
+
+{ name: "N", points: [{"x":115,"y":279},{"x":115,"y":277},{"x":115,"y":274},{"x":115,"y":271},{"x":115,"y":267},{"x":115,"y":262},{"x":116,"y":255},{"x":117,"y":247},{"x":117,"y":236},{"x":118,"y":221},{"x":118,"y":206},{"x":118,"y":190},{"x":120,"y":174},{"x":121,"y":158},{"x":123,"y":143},{"x":125,"y":130},{"x":127,"y":120},{"x":128,"y":113},{"x":131,"y":106},{"x":132,"y":102},{"x":133,"y":99},{"x":133,"y":97},{"x":135,"y":97},{"x":135,"y":99},{"x":136,"y":102},{"x":138,"y":107},{"x":140,"y":112},{"x":142,"y":118},{"x":146,"y":128},{"x":149,"y":137},{"x":154,"y":147},{"x":158,"y":157},{"x":162,"y":166},{"x":167,"y":176},{"x":170,"y":184},{"x":174,"y":192},{"x":177,"y":198},{"x":180,"y":206},{"x":183,"y":213},{"x":186,"y":220},{"x":190,"y":229},{"x":192,"y":234},{"x":195,"y":239},{"x":197,"y":244},{"x":200,"y":246},{"x":200,"y":248},{"x":203,"y":250},{"x":204,"y":248},{"x":205,"y":244},{"x":206,"y":237},{"x":208,"y":227},{"x":210,"y":215},{"x":212,"y":202},{"x":215,"y":184},{"x":218,"y":168},{"x":220,"y":151},{"x":224,"y":130},{"x":227,"y":115},{"x":230,"y":101},{"x":232,"y":89},{"x":233,"y":83},{"x":234,"y":78},{"x":235,"y":75},{"x":236,"y":73},{"x":236,"y":71}]
+, action: null },
+
+];
+
+function normalizePoints(arr) {
+        var out = [];
+        if (!arr) return out;
+        for (var i = 0; i < arr.length; i++) {
+            var p = arr[i];
+            if (!p) continue;
+            var x = Number(p.x), y = Number(p.y);
+            if (isFinite(x) && isFinite(y)) out.push({ x: x, y: y });
+        }
+        return out;
+    }
+
+    var compiledGestures = [];
+    var compiledByName = Object.create(null);
+    for (var gi = 0; gi < GESTURES.length; gi++) {
+        var g = GESTURES[gi];
+        var pts = normalizePoints(g.points);
+        if (pts.length < 2) continue;
+        var name = String(g.name || "?");
+        var entry = compiledByName[name];
+        if (!entry) {
+            entry = { n: name, p: [], a: g.action || null };
+            compiledByName[name] = entry;
+            compiledGestures.push(entry);
+        }
+        entry.p.push(pts);
+        if (!entry.a && g.action) entry.a = g.action;
+    }
+
+    var PI = Math.PI;
+
+function getDistance(a, b) {
+        var dx = b.x - a.x, dy = b.y - a.y;
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+
+function getPointArrayLength(points) {
+        var total = 0;
+        for (var i = 1; i < points.length; i++) total += getDistance(points[i - 1], points[i]);
+        return total;
+    }
+
+function interpolatePoint(a, b, t) {
+        return { x: (1 - t) * a.x + t * b.x, y: (1 - t) * a.y + t * b.y };
+    }
+
+function getInterpolatedPointArray(points, segments, totalLength) {
+        var out = [];
+        if (!points || points.length === 0) return out;
+        if (points.length === 1 || segments < 2) return [{ x: points[0].x, y: points[0].y }];
+        var total = (totalLength !== undefined && totalLength > 0)
+            ? totalLength
+            : getPointArrayLength(points);
+        if (total <= 0) return [{ x: points[0].x, y: points[0].y }];
+        var step = total / segments;
+        var acc = 0;
+        var prev = points[0];
+        out.push({ x: prev.x, y: prev.y });
+        for (var i = 1; i < points.length; i++) {
+            var cur = points[i];
+            var d = getDistance(prev, cur);
+            if (d <= 0) { prev = cur; continue; }
+            var remaining = step - acc;
+            while (d >= remaining) {
+                var t = remaining / d;
+                var ip = interpolatePoint(prev, cur, t);
+                out.push(ip);
+                if (out.length >= segments) return out;
+                prev = ip;
+                d -= remaining;
+                acc = 0;
+                remaining = step;
+                if (d <= 0) break;
+            }
+            acc += d;
+            prev = cur;
+        }
+        return out;
+    }
+
+function getAngularMargins(points) {
+        var out = [];
+        for (var i = 1; i < points.length; i++) {
+            out.push(Math.atan2(points[i].y - points[i - 1].y, points[i].x - points[i - 1].x));
+        }
+        return out;
+    }
+
+function getAngularDelta(a1, a2) {
+        var d = Math.abs(a1 - a2);
+        if (d > PI) d = PI - (d - PI);
+        return d;
+    }
+
+function getProbabilityFromAngularDelta(delta) {
+        return Math.abs(delta * (100 / PI) - 100);
+    }
+
+function getMatchSettings() {
+        var precision = 100, threshold = 75;
+        try {
+            var p = Number(sp_config.MatchPrecision);
+            if (isFinite(p) && p >= 2) precision = Math.floor(p);
+        } catch (e) {}
+        try {
+            var t = Number(sp_config.MatchProbabilityThreshold);
+            if (isFinite(t) && t >= 0 && t <= 100) threshold = t;
+        } catch (e) {}
+        if (CONFIG.matchPrecision > 0) precision = CONFIG.matchPrecision;
+        if (CONFIG.threshold > 0 && CONFIG.threshold <= 100) threshold = CONFIG.threshold;
+        return { precision: precision, threshold: threshold };
+    }
+
+    var templateCachePrecision = -1;
+    var templateCache = [];
+
+function getTemplateCache(precision) {
+        if (templateCachePrecision === precision) return templateCache;
+        var items = [];
+        for (var gi = 0; gi < compiledGestures.length; gi++) {
+            var cg = compiledGestures[gi];
+            var patterns = [];
+            for (var pi = 0; pi < cg.p.length; pi++) {
+                var tpl = cg.p[pi];
+                var tplPath = getPointArrayLength(tpl);
+                patterns.push({
+                    angles: getAngularMargins(getInterpolatedPointArray(tpl, precision, tplPath)),
+                    closed: tplPath > 0 &&
+                        (getDistance(tpl[0], tpl[tpl.length - 1]) / tplPath) < (CONFIG.closedTemplateRatio || 0.2)
+                });
+            }
+            items.push({ g: cg, p: patterns });
+        }
+        templateCache = items;
+        templateCachePrecision = precision;
+        return items;
+    }
+
+function recognizeGesture(points) {
+        var cfg = getMatchSettings();
+        var actualPath = getPointArrayLength(points);
+        var actualAngles = getAngularMargins(getInterpolatedPointArray(points, cfg.precision, actualPath));
+        if (actualAngles.length === 0) return { best: null, top: null, threshold: cfg.threshold };
+
+        var actualClosedRatio = actualPath > 0
+            ? getDistance(points[0], points[points.length - 1]) / actualPath
+            : 1;
+
+        var cached = getTemplateCache(cfg.precision);
+        var ranked = [];
+        for (var gi = 0; gi < cached.length; gi++) {
+            var cg = cached[gi].g;
+            var probs = [];
+            for (var pi = 0; pi < cached[gi].p.length; pi++) {
+                var info = cached[gi].p[pi];
+                if (info.closed && actualClosedRatio > (CONFIG.closedActualRatio || 0.25)) continue;
+
+                var templateAngles = info.angles;
+                var count = Math.min(templateAngles.length, actualAngles.length);
+                if (count === 0) continue;
+                var sum = 0;
+                for (var k = 0; k < count; k++) sum += getAngularDelta(templateAngles[k], actualAngles[k]);
+                probs.push(getProbabilityFromAngularDelta(sum / count));
+            }
+            if (!probs.length) continue;
+            var score = -1;
+            for (var q = 0; q < probs.length; q++) {
+                if (probs[q] > score) score = probs[q];
+            }
+            ranked.push({ g: cg, score: score });
+        }
+        ranked.sort(function (a, b) { return b.score - a.score; });
+        var top = ranked.length > 0 ? ranked[0] : null;
+        var second = ranked.length > 1 ? ranked[1] : null;
+        var best = top && top.score > cfg.threshold && top.score > 0 ? top : null;
+        return { best: best, top: top, second: second, threshold: cfg.threshold };
+    }
+
+    var isLast = (function(){
+        try { return __spEngineWrapper && sp.EngineList && __spEngineWrapper.Engine.Name === sp.EngineList().Last().Engine.Name; } catch(e) { return false; }
+    })();
+    if (!isLast) return;
+
+    // Return cursors from the current Windows scheme
+    try { sp.ShowMouseCursor(); } catch(e) {}
+
+    if (!CONFIG.enabled) {
+        try { disconnectStoredEvent("HG_mouseMoveEvent"); } catch(e) {}
+        try { disconnectStoredEvent("HG_buttonEvent"); } catch(e) {}
+        try { sp.DeleteTimer("HG_arm"); } catch(e) {}
+        try { sp.DeleteTimer("HG_finish"); } catch(e) {}
+        try { sp.DeleteStoredObject("HotGestures_RUNTIME"); } catch(e) {}
+        sp.ConsoleLog("HotGestures: disabled (enabled=false)", "HotGestures");
+        return;
+    }
+
+function disconnectStoredEvent(name) {
+        try {
+            var ev = sp.GetStoredObject(name);
+            if (ev && ev.disconnect) ev.disconnect();
+        } catch(e) {}
+        try { sp.DeleteStoredObject(name); } catch(e) {}
+    }
+    // Protection against duplicates during Apply/Reload
+    disconnectStoredEvent("HG_mouseMoveEvent");
+    disconnectStoredEvent("HG_buttonEvent");
+    try { sp.DeleteTimer("HG_arm"); } catch(e) {}
+    try { sp.DeleteTimer("HG_finish"); } catch(e) {}
+
+    var state = {
+        active: false,
+        startedAt: 0,
+        lastX: -1,
+        lastY: -1,
+        points: [],
+        trackLen: 0,
+        armed: false,
+        cueShown: false,
+        cursorCueActive: false,
+        buttonDown: false,
+        lastButtonAt: 0,
+        windowEndsAt: 0,
+        windowDone: false,
+        armX: null,
+        armY: null,
+        popupVisible: false,
+        popupUntil: 0
+    };
+    var lastMoveTime = 0;
+    var lastAnyMoveTime = Date.now();
+    var greenCursorFiles = null;
+    // Popup/action run in a one-shot HG_finish timer, not in the async hook.
+    var pendingFinishes = [];
+
+function getGreenCursorFiles() {
+        if (greenCursorFiles) return greenCursorFiles;
+        var out = [];
+        try {
+            var files = clr.System.IO.Directory.GetFiles(CONFIG.cursorsDir, "*.cur");
+            for (var i = 0; i < files.Length; i++) {
+                out.push({
+                    t: clr.System.IO.Path.GetFileNameWithoutExtension(files[i]),
+                    f: files[i]
+                });
+            }
+        } catch(e) {}
+        greenCursorFiles = out;
+        return out;
+    }
+
+function setAllGreenCursors() {
+        var files = getGreenCursorFiles();
+        var any = false;
+        for (var i = 0; i < files.length; i++) {
+            try {
+                sp.SetMouseCursor(files[i].t, files[i].f);
+                any = true;
+            } catch(e) {}
+        }
+        return any;
+    }
+
+function setWaitCursor() {
+        if (!setAllGreenCursors()) return false;
+        state.cursorCueActive = true;
+        return true;
+    }
+
+function restoreCursor() {
+        if (!state.cursorCueActive) return;
+        state.cursorCueActive = false;
+        try { sp.ShowMouseCursor(); } catch(e) {}
+    }
+    var popupFonts = {};
+
+function getPopupFont(size) {
+        size = size || 20;
+        if (!popupFonts[size]) popupFonts[size] = new Font("Segoe UI", size);
+        return popupFonts[size];
+    }
+
+    var hasDisplayTextUpdate = typeof sp.DisplayTextUpdate === "function";
+
+function buildPopupInfo(message, duration, fontSize, padding, location) {
+        var inf = new DisplayTextInfo();
+        inf.Title = "";
+        inf.Message = message;
+        inf.MessageFont = getPopupFont(fontSize);
+        inf.Duration = duration;
+        inf.Opacity = 0.8;
+        inf.Location = location || "bottom";
+        inf.Padding = padding || 8;
+        inf.BackColor = "black";
+        inf.ForeColor = "white";
+        inf.UsePrimaryScreen = false;
+        return inf;
+    }
+
+function markPopupShown(duration) {
+        state.popupVisible = true;
+        state.popupUntil = Date.now() + Math.max(0, duration);
+    }
+
+function showPopup(message, duration, fontSize, padding, location) {
+        var now = Date.now();
+        var inf = buildPopupInfo(message, duration, fontSize, padding, location);
+        try {
+            if (state.popupVisible && now < state.popupUntil && hasDisplayTextUpdate) {
+                sp.DisplayTextUpdate(inf);
+            } else {
+                sp.DisplayText(inf);
+            }
+            markPopupShown(duration);
+            return true;
+        } catch (e) {
+            try {
+                sp.DisplayText(inf);
+                markPopupShown(duration);
+                return true;
+            } catch (e2) {
+                state.popupVisible = false;
+                state.popupUntil = 0;
+                if (CONFIG.debug) sp.ConsoleError("HG: popup failed " + ((e2 && e2.message) || e2), "HG");
+                return false;
+            }
+        }
+    }
+
+function hidePopup() {
+        if (!state.popupVisible) return;
+        state.popupVisible = false;
+        state.popupUntil = 0;
+        try { sp.DisplayTextClose(); } catch (e) {}
+    }
+
+function showCursorCue() {
+        if (state.cueShown) return;
+        state.cueShown = setWaitCursor();
+    }
+
+function startArmTimer() {
+        try {
+            if (sp.GetTimer("HG_arm")) return;
+            sp.CreateTimer("HG_arm", 50, 50,
+                'try{var ev=sp.GetStoredObject("HG_mouseMoveEvent");if(!ev){sp.DeleteTimer("HG_arm");}else{var r=sp.GetStoredObject("HotGestures_RUNTIME");if(r&&r.armTick)r.armTick();else sp.DeleteTimer("HG_arm");}}catch(e){sp.DeleteTimer("HG_arm");}');
+        } catch (e) {
+            if (CONFIG.debug) sp.ConsoleError("HG: arm timer failed " + ((e && e.message) || e), "HG");
+        }
+    }
+
+function stopArmTimer() {
+        try { sp.DeleteTimer("HG_arm"); } catch (e) {}
+    }
+
+function armTick() {
+        var now = Date.now();
+        if (state.popupVisible && now >= state.popupUntil) {
+            state.popupVisible = false;
+            state.popupUntil = 0;
+        }
+        if (isMouseButtonDown(null, now)) {
+            if (state.active || state.armed || state.cueShown) cancelTracking();
+            else { state.windowDone = true; stopArmTimer(); }
+            return;
+        }
+        if (state.active) {
+            if (now - lastMoveTime >= (CONFIG.gestureEndPauseMs || 300) || now >= state.windowEndsAt) {
+                stopTrackingAndMatch();
+            }
+            return;
+        }
+        if (state.armed) {
+            if (!state.popupVisible) stopArmTimer();
+            return;
+        }
+        if (now - state.lastButtonAt < (CONFIG.buttonReleaseCooldownMs || 200)) return;
+        if (state.windowDone) { stopArmTimer(); return; }
+        if (now - lastAnyMoveTime >= (CONFIG.armDelayMs || 200)) {
+            state.armed = true;
+            showCursorCue();
+            stopArmTimer();
+            if (CONFIG.debug && state.armed) sp.ConsoleLog("HG: armed, listening", "HG");
+        }
+    }
+
+function startTracking(x, y) {
+        if (x === undefined || y === undefined) {
+            var pt = sp.GetCurrentMousePoint();
+            if (!pt) return;
+            x = pt.X | 0;
+            y = pt.Y | 0;
+        }
+        state.active = true;
+        state.startedAt = Date.now();
+        state.lastX = x;
+        state.lastY = y;
+        state.points = [{ x: x, y: y }];
+        state.trackLen = 0;
+        lastMoveTime = Date.now();
+        startArmTimer();
+        if (CONFIG.debug) sp.ConsoleLog("HG: track START x=" + state.lastX + " y=" + state.lastY, "HG");
+    }
+
+function stopTrackingAndMatch() {
+        if (!state.active) return;
+        state.active = false;
+        stopArmTimer();
+        state.armed = false;
+        state.cueShown = false;
+        restoreCursor();
+        state.windowDone = true;
+        state.windowEndsAt = 0;
+        state.armX = state.lastX;
+        state.armY = state.lastY;
+        lastAnyMoveTime = Date.now();
+        var pts = state.points || [];
+        var trackLen = state.trackLen || 0;
+        var duration = Date.now() - (state.startedAt || 0);
+        var mp = CONFIG.minPoints || 8;
+        var mtl = CONFIG.minTrackLength || 80;
+        var skip = pts.length < mp || trackLen < mtl;
+        if (CONFIG.debug) sp.ConsoleLog("HG: release points=" + pts.length + " trackLen=" + trackLen +
+            " duration=" + duration + " need mp>=" + mp + " mtl>=" + mtl +
+            " gs=" + compiledGestures.length + " skip=" + skip, "HG");
+        if (skip) {
+            state.windowDone = false;
+            startArmTimer();
+            return;
+        }
+
+        var result = recognizeGesture(pts);
+        var rawBest = result.best;
+        var margin = rawBest && result.second ? rawBest.score - result.second.score : 0;
+        var ambiguous = rawBest && result.second && margin < (CONFIG.minMargin || 0);
+        var best = ambiguous ? null : rawBest;
+        if (CONFIG.debug) {
+            sp.ConsoleLog("HG: match best=" + (best ? best.g.n : "-") +
+                " score=" + (best ? best.score.toFixed(2) : "-") +
+                " top=" + (result.top ? result.top.g.n : "-") +
+                " topScore=" + (result.top ? result.top.score.toFixed(2) : "-") +
+                " second=" + (result.second ? result.second.g.n : "-") +
+                " secondScore=" + (result.second ? result.second.score.toFixed(2) : "-") +
+                " margin=" + margin.toFixed(2) +
+                " ambiguous=" + !!ambiguous +
+                " threshold=" + result.threshold, "HG");
+        }
+        if (best) {
+            var end = pts[pts.length - 1];
+            pendingFinishes.push({
+                name: best.g.n,
+                action: best.g.a,
+                x: end.x,
+                y: end.y
+            });
+            state.windowDone = false;
+            state.armed = true;
+            showCursorCue();
+            scheduleFinish();
+        } else {
+            state.windowDone = false;
+            startArmTimer();
+        }
+    }
+
+function scheduleFinish() {
+        try {
+            sp.CreateTimer("HG_finish", 1, -1,
+                'try{var r=sp.GetStoredObject("HotGestures_RUNTIME");if(r&&r.finish)r.finish();else sp.DeleteTimer("HG_finish");}catch(e){sp.DeleteTimer("HG_finish");}');
+        } catch (e) {
+            if (CONFIG.debug) sp.ConsoleError("HG: finish timer failed " + ((e && e.message) || e), "HG");
+        }
+    }
+
+function finishPending() {
+        var p = pendingFinishes.shift();
+        if (!p) {
+            try { sp.DeleteTimer("HG_finish"); } catch (e) {}
+            return;
+        }
+        try {
+            if (CONFIG.showPopup) {
+                showPopup(p.name,
+                    CONFIG.popupDurationMs || 600000,
+                    CONFIG.popupFontSize || 24,
+                    CONFIG.popupPadding || 10,
+                    Math.round(p.x + (CONFIG.popupOffsetX || 0)) + "," +
+                    Math.round(p.y + (CONFIG.popupOffsetY || 0)));
+                startArmTimer();
+            }
+            executeGestureAction(p.action);
+        } catch (e) {
+            if (CONFIG.debug) sp.ConsoleError("HG: finish failed " + ((e && e.message) || e), "HG");
+        }
+        if (pendingFinishes.length > 0) scheduleFinish();
+        else { try { sp.DeleteTimer("HG_finish"); } catch (e) {} }
+    }
+
+    sp.StoreObject("HotGestures_RUNTIME", {
+        armTick: function () {
+            armTick();
+        },
+        finish: finishPending
+    });
+
+function executeGestureAction(actionCode) {
+        if (!actionCode) return;
+        try {
+            eval(actionCode);
+        } catch (e) {
+            if (CONFIG.debug) sp.ConsoleError("HG: action eval failed " + ((e && e.message) || e), "HG");
+        }
+    }
+
+    var lastButtonPollAt = 0;
+    var lastButtonPollDown = false;
+
+function isMouseButtonDown(e, now) {
+        if (state.buttonDown) return true;
+        now = now || Date.now();
+        if (now - lastButtonPollAt >= 15) {
+            lastButtonPollAt = now;
+            lastButtonPollDown = false;
+            try {
+                lastButtonPollDown = !!(
+                    (sp.GetKeyState(vk.LBUTTON) & 0x8000) ||
+                    (sp.GetKeyState(vk.RBUTTON) & 0x8000) ||
+                    (sp.GetKeyState(vk.MBUTTON) & 0x8000) ||
+                    (sp.GetKeyState(vk.XBUTTON1) & 0x8000) ||
+                    (sp.GetKeyState(vk.XBUTTON2) & 0x8000)
+                );
+            } catch(_) {}
+        }
+        if (lastButtonPollDown) return true;
+        try {
+            if (e && e.ButtonState == ButtonState.Down) return true;
+        } catch(_) {}
+        try {
+            if (e && e.Button && e.Button != MouseButtons.None) return true;
+        } catch(_) {}
+        return false;
+    }
+
+function cancelTracking() {
+        stopArmTimer();
+        state.active = false;
+        state.armed = false;
+        state.cueShown = false;
+        state.windowDone = true;
+        state.windowEndsAt = 0;
+        state.points = [];
+        state.trackLen = 0;
+        lastAnyMoveTime = Date.now();
+        restoreCursor();
+        hidePopup();
+    }
+
+function onMouseButton(sender, e) {
+        try {
+            if (e.Injected || e.InjectedByHost) return;
+            var down = false;
+            try { down = (e.ButtonState == ButtonState.Down); } catch(_) {}
+            var now = Date.now();
+            state.buttonDown = down;
+            state.lastButtonAt = now;
+            lastButtonPollAt = 0;
+            lastButtonPollDown = false;
+            if (down) {
+                if (state.active || state.armed || state.cueShown) cancelTracking();
+                else state.windowDone = true;
+                stopArmTimer();
+            } else {
+                // after releasing, the dot appears by itself, without moving the mouse:
+                // cooldown and armDelay are counted from this moment
+                state.windowDone = false;
+                state.armX = null;
+                state.armY = null;
+                state.lastAnyMoveTime = now;
+                startArmTimer();
+            }
+        } catch(_) {}
+    }
+
+function onMouseMove(sender, mouseHookEvent) {
+        try {
+            if (mouseHookEvent.Injected || mouseHookEvent.InjectedByHost) return;
+            var now = Date.now();
+            if (isMouseButtonDown(mouseHookEvent, now)) {
+                if (state.active || state.armed || state.cueShown) cancelTracking();
+                else { state.windowDone = true; stopArmTimer(); }
+                return;
+            }
+            var x = mouseHookEvent.Location.X | 0;
+            var y = mouseHookEvent.Location.Y | 0;
+            if (!state.active) {
+                if (!state.armed && !state.windowDone) startArmTimer();
+                var ax = state.armX;
+                var ay = state.armY;
+                if (ax === null || ay === null) {
+                    ax = x;
+                    ay = y;
+                }
+                var adx = x - ax;
+                var ady = y - ay;
+                var armDistance = Math.sqrt(adx * adx + ady * ady);
+                if (state.armX === null || armDistance >= (CONFIG.armMoveThresholdPx || 3)) {
+                    if (state.windowDone) {
+                        state.windowDone = false;
+                        hidePopup();
+                    }
+                    state.armX = x;
+                    state.armY = y;
+                    if (state.armed) {
+                        state.armed = false;
+                        state.windowEndsAt = now + (CONFIG.gestureWindowMs || 300);
+                        startTracking(ax, ay);
+                        if (ax !== x || ay !== y) {
+                            var startDistance = Math.sqrt((x - ax) * (x - ax) + (y - ay) * (y - ay));
+                            state.points.push({ x: x, y: y });
+                            state.trackLen += startDistance;
+                            state.lastX = x;
+                            state.lastY = y;
+                        }
+                        lastMoveTime = now;
+                        lastAnyMoveTime = now;
+                        state.cueShown = false;
+                        restoreCursor();
+                    } else {
+                        lastAnyMoveTime = now;
+                        startArmTimer();
+                    }
+                }
+                return;
+            } else {
+                var lx = state.lastX, ly = state.lastY;
+                var vx = x - lx, vy = y - ly;
+                var d = Math.sqrt(vx * vx + vy * vy);
+                if (d >= (CONFIG.minDeltaPx || 2)) {
+                    state.points.push({ x: x, y: y });
+                    state.trackLen += d;
+                    state.lastX = x;
+                    state.lastY = y;
+                }
+                lastMoveTime = now;
+            }
+            lastAnyMoveTime = now;
+        } catch(e) {}
+    }
+
+    try { getTemplateCache(getMatchSettings().precision); } catch(e) {}
+    try { getGreenCursorFiles(); } catch(e) {}
+
+    try {
+        var mouseMoveEvent = MouseHook.OnMouseHookMoveEventAsync.connect(onMouseMove);
+        sp.StoreObject("HG_mouseMoveEvent", mouseMoveEvent);
+    } catch(e) {
+        sp.ConsoleError("HG: failed to bind mouse move hook (enable hook subscription in Options > Advanced)", "HotGestures");
+    }
+
+    try {
+        var buttonEvent = MouseHook.OnMouseHookButtonEventAsync.connect(onMouseButton);
+        sp.StoreObject("HG_buttonEvent", buttonEvent);
+    } catch(e) {
+        sp.ConsoleError("HG: failed to bind mouse button hook", "HotGestures");
+    }
+
+    startArmTimer();
+
+    sp.ConsoleLog("HotGestures: load ok (no-button) gestures=" + GESTURES.length + " debug=" + CONFIG.debug, "HotGestures");
+
+})();
