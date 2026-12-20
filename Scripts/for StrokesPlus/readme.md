@@ -28,12 +28,17 @@ var ALLOW = {  // names are case-sensitive
     "Max or Restore+Everything": 1,  
 };
 
-if (action && action.ActionName && ALLOW[action.ActionName]) {  
-    try {  
-        var w = sp.WindowFromPoint(new Point(Math.round(action.Start.X), Math.round(action.Start.Y)), true);  
-        if (w && w.IsValid()) w.Activate();  
-    } catch (_) {}  
-}  
+if (action && action.ActionName && ALLOW[String(action.ActionName).trim()]) {
+    try {
+        var w = sp.WindowFromPoint(new Point(Math.round(action.Start.X), Math.round(action.Start.Y)), true);
+        if (w && w.IsValid()) {
+            var fg = sp.ForegroundWindow();
+            if (!fg || fg.HWnd.ToInt64() !== w.HWnd.ToInt64()) {
+                w.BringToFront();
+            }
+        }
+    } catch (_) {}
+}
 ```
 or
 
@@ -48,8 +53,17 @@ var SKIP = {  // names are case-sensitive
 
 if (action && action.ActionName && !SKIP[action.ActionName]) {
     try {
-        var w = sp.WindowFromPoint(new Point(Math.round(action.Start.X), Math.round(action.Start.Y)), true);
-        if (w && w.IsValid()) w.Activate();
+        var w = sp.WindowFromPoint(
+            new Point(Math.round(action.Start.X), Math.round(action.Start.Y)),
+            true
+        );
+        if (w && w.IsValid()) {
+            var fg = sp.ForegroundWindow();
+            if (!fg || fg.HWnd.ToInt64() !== w.HWnd.ToInt64()) {
+                w.BringToFront();
+            }
+        }
     } catch (_) {}
+}
 }
 ```
