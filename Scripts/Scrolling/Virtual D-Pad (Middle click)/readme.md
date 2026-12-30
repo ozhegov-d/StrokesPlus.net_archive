@@ -1,4 +1,4 @@
-#### Virtual D-Pad (Middle Mouse)
+#### Virtual D-Pad (Middle click)
 
 > ✅ Consume Click Event (but the middle click will still work)  
 "Consume Click Event" is read automatically from S+ settings (Consume*Click in sp_config).
