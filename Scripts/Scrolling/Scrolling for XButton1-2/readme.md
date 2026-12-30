@@ -4,6 +4,9 @@
 + changing the volume on the taskbar
 + ctrl+scroll
 
+> When **Enable Mouse Hook Event Subscription** is enabled, holding the left mouse button as a scroll accelerator does not select text under the cursor, because left clicks are temporarily consumed while scrolling.
+
+
 https://github.com/user-attachments/assets/1de877bd-2135-4732-b89c-3da7713a8f41
   
 > WHY USE NATIVE keybd_event INSTEAD OF sp.SendVKey() FOR MEDIA KEYS?
